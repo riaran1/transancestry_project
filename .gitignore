@@ -1,0 +1,11 @@
+.Rhistory
+.RData
+*.out
+*.err
+*.log
+*.rds
+*.bed
+*.bim
+*.fam
+*.png
+*.pdf
