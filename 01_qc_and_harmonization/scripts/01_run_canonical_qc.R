@@ -30,7 +30,7 @@ for (pop in pops) {
   # 1. Export genome-wide canonical QC table for Python transferability / PAT / VEP
   out_tsv <- file.path(canonical_dir, sprintf("%s.canonical_qc.tsv.gz", pop))
   fwrite(
-    dt[, .(CHR, POS, REF, ALT, EAF, OR, BETA, SE, Z, F_CTRL, INFO, P, N)],
+    dt[, .(SNP, CHR, POS, REF, ALT, EAF, OR, BETA, SE, Z, F_CTRL, INFO, P, N)],
     out_tsv,
     sep = "\t"
   )
