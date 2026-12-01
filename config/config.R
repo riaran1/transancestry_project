@@ -67,3 +67,6 @@ AMR = list(file = file.path(gwas_dir, "GCST90435341.h.tsv.gz"), N_eff = calc_nef
 )
 
 pops <- names(gwas_meta)
+
+cache_dir <- file.path(work_dir, "cache")
+dir.create(cache_dir, showWarnings = FALSE, recursive = TRUE)

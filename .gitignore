@@ -9,3 +9,10 @@
 *.fam
 *.png
 *.pdf
+
+# Slurm logs and temporary outputs
+logs/
+*.out
+*.err
+.Rhistory
+.RData
