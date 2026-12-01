@@ -1,27 +1,41 @@
-# Multi-Ancestry Genetic Architecture & Fine-Mapping (`transancestry_project`)
+# Multi-Ancestry Fine-Mapping, Transferability, and Meta-Analysis of Clonal Hematopoiesis (CHIP)
 
-Repository for multi-ancestry GWAS fine-mapping, cross-ancestry allele frequency harmonization, and locus visualization across European (`EUR`), African (`AFR`), East Asian (`EAS`), South Asian (`SAS`), and Admixed American (`AMR`) cohorts.
+Modular, unified multi-ancestry genetics pipeline built on GRCh38 summary statistics from **Kessler et al. (*Nature*, 2022)** across five continental populations (`EUR`, `AFR`, `EAS`, `SAS`, `AMR`).
+
+All downstream analytical modules—cross-ancestry transferability & Power-Adjusted Transferability (PAT), functional annotation (Ensembl VEP), pairwise multi-ancestry fine-mapping (`MESuSiE`), and multi-ancestry meta-analysis (`MAMA`)—consume a **single canonical quality-controlled dataset** generated in Stage 1.
 
 ---
 
-## Repository Structure
+## Repository Architecture
 
 ```text
 transancestry_project/
-├── README.md
-├── .gitignore
 ├── config/
-│   └── config.R                                    # Shared paths, cohort metadata, and R library config
-└── 03_mesusie_finemapping/
-    ├── R/
-    │   ├── utils_qc.R                              # GWAS/BIM formatting, strand & allele harmonization
-    │   ├── utils_ld.R                              # 1000G GRCh38 LD correlation matrix computation
-    │   └── utils_plot.R                            # LocusZoom r2 bins, MESuSiE signal shapes, GRCh38 gene track
-    ├── scripts/
-    │   ├── 01_prepare_and_qc.R                     # QC summary stats, define +/- 500 kb loci, cache references
-    │   ├── 02_run_mesusie.R                        # Run 5-way joint & pairwise (EUR+X) MESuSiE fine-mapping
-    │   ├── 03_concordance_summary.R                # Concordance, transferability, and credible set summaries
-    │   ├── 04a_plot_pairwise_3x4_grid.R            # 3x4 LocusZoom grids (GWAS P, MESuSiE PIP shapes, GRCh38 genes)
-    │   └── 04b_plot_eaf_summary.R                  # Kessler lead-SNP allele flip audit & harmonized EAF heatmap
-    └── slurm/
-        └── run_plots.sh                            # CSD3 Slurm batch submission script for figure generation
+│   └── config.R                        # Shared paths, N_eff definitions, and +/- 500 kb Kessler locus windows
+├── 01_qc_and_harmonization/
+│   ├── R/utils_unified_qc.R            # Unified single-ancestry GWAS & 1000G .bim QC functions
+│   ├── scripts/01_run_canonical_qc.R   # Generates genome-wide canonical TSVs + +/- 500 kb RDS caches
+│   └── slurm/run_01_qc.sh              # Slurm submission script (64 GB RAM, icelake)
+├── 02_transferability_and_pat/
+│   ├── scripts/
+│   │   ├── config.py                   # Python paths, PLINK/LD score parameters, and VEP settings
+│   │   ├── 01_credible_sets_and_concordance.py  # EUR credible sets (r^2 >= 0.8, 50 kb) & Tier A/B concordance
+│   │   ├── 02_transferability_and_pat.py        # Binary-trait power, PAT (bootstrap CIs), & locus classification
+│   │   └── 03_vep_enrichment.py                 # Ensembl VEP functional enrichment (transferable vs. powered non-transferable)
+│   └── slurm/run_02_transferability.sh # Slurm submission script (kessler_env)
+├── 03_mesusie_finemapping/
+│   ├── R/utils_ld_and_plotting.R       # PLINK2 in-sample LD extraction & multi-panel LocusZoom plotting
+│   ├── scripts/
+│   │   ├── 01_prepare_and_qc.R         # Delegates directly to Stage 1 canonical QC
+│   │   ├── 02_run_mesusie.R            # Pairwise EUR + X MESuSiE fine-mapping (AFR, EAS, SAS, AMR)
+│   │   ├── 03_concordance_summary.R    # Sentinel lead SNP vs. top PIP concordance summary
+│   │   ├── 04a_plot_pairwise_3x4_grid.R # 3x4 pairwise LocusZoom + PIP comparison grids
+│   │   └── 04b_plot_eaf_summary.R      # EUR-anchored allele harmonization audit & EAF heatmap
+│   └── slurm/run_03_mesusie.sh         # Slurm submission script
+├── 04_mama_meta_analysis/
+│   ├── scripts/
+│   │   └── 01_prepare_mama_inputs.py   # Formats canonical QC sumstats (rsID, exact total N) for MAMA
+│   └── slurm/
+│       ├── run_04a_mama_joint.sh       # 5-ancestry joint MAMA (16 CPUs / 54 GB RAM, 4 BLAS threads)
+│       └── run_04b_mama_pairwise_array.sh # Parallel Slurm job array (--array=1-4) for pairwise EUR + X MAMA
+└── logs/                               # Slurm stdout/stderr logs
