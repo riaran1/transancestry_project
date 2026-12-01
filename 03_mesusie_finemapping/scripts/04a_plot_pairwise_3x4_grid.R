@@ -10,10 +10,13 @@ if (file.exists(file.path(cache_dir, "kessler_dt.rds"))) {
 } else {
   kessler_dt <- fread(kessler_csv)
   if (!"CHR_clean" %in% names(kessler_dt)) {
-    kessler_dt[, CHR_clean := as.integer(gsub("^chr", "", as.character(CHR), ignore.case = TRUE))]
+    chr_col <- names(kessler_dt)[grep("^(chr|chromosome|chr_hg38)$", names(kessler_dt), ignore.case = TRUE)][1]
+    if (is.na(chr_col)) stop("No CHR column found in kessler_csv: ", paste(names(kessler_dt), collapse=", "))
+    kessler_dt[, CHR_clean := as.integer(gsub("^chr", "", as.character(get(chr_col)), ignore.case = TRUE))]
   }
   if (!"FINAL_POS" %in% names(kessler_dt)) {
-    pos_col <- intersect(c("POS_hg38", "BP_hg38", "POS", "BP"), names(kessler_dt))[1]
+    pos_col <- names(kessler_dt)[grep("^(pos_hg38|bp_hg38|pos|bp|position|base_pair_location)$", names(kessler_dt), ignore.case = TRUE)][1]
+    if (is.na(pos_col)) stop("No POS column found in kessler_csv: ", paste(names(kessler_dt), collapse=", "))
     kessler_dt[, FINAL_POS := as.integer(get(pos_col))]
   }
 }

@@ -244,7 +244,6 @@ run_mesusie_subset <- function(run_label, target_pops) {
 
 # Execute 5-way joint run + all 4 pairwise EUR+X runs
 analyses <- list(
-  "5anc_joint"       = c("EUR", "AFR", "EAS", "SAS", "AMR"),
   "pairwise_EUR_AFR" = c("EUR", "AFR"),
   "pairwise_EUR_EAS" = c("EUR", "EAS"),
   "pairwise_EUR_SAS" = c("EUR", "SAS"),
