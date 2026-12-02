@@ -80,7 +80,7 @@ p_neff <- ggplot(attr_dt, aes(x = Pop_f, y = N_eff, fill = Pop_f)) +
   geom_col(width = 0.6, show.legend = FALSE) +
   geom_text(aes(label = comma(N_eff)), vjust = -0.4, size = 3.2, fontface = "bold") +
   scale_fill_brewer(palette = "Set2") +
-  scale_y_log10(limits = c(100, 250000), labels = comma) +
+  scale_y_log10(limits = c(100, 250000), labels = comma, oob = scales::squish) +
   labs(
     title = "B. Effective Sample Size (N_eff, log10 scale)",
     x = NULL,
