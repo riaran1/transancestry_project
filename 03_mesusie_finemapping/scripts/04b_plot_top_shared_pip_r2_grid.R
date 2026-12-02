@@ -7,7 +7,7 @@ library(patchwork)
 library(snpStats)
 
 # Threshold defining "in r^2 with Top PIP_shared SNP" for the top-right PIP sum box
-r2_sum_thresh <- 0.2
+r2_sum_thresh <- 0.8
 
 if (file.exists(file.path(cache_dir, "kessler_dt.rds"))) {
   kessler_dt <- readRDS(file.path(cache_dir, "kessler_dt.rds"))
@@ -227,10 +227,10 @@ for (loc_id in unique(pair_pips$locus_id)) {
     }
 
     # Sum of PIPs in r^2 >= r2_sum_thresh with Top PIP_shared SNP
-    in_ld   <- sub[!is.na(r2_top) & r2_top >= r2_sum_thresh]
+    in_ld   <- sub[!is.na(r2_top) & r2_top > r2_sum_thresh]
     pip_sum <- sum(in_ld$PIP, na.rm = TRUE)
     n_ld    <- nrow(in_ld)
-    sum_lbl <- sprintf("Sum PIP (r\u00b2 \u2265 %.1f): %.3f\n(n = %d SNPs)", r2_sum_thresh, pip_sum, n_ld)
+    sum_lbl <- sprintf("Sum PIP (r\u00b2 > %.1f): %.3f\n(n = %d SNPs)", r2_sum_thresh, pip_sum, n_ld)
 
     # --- ROW 1: EUR marginal GWAS (-log10 P) with all EUR SNPs ---
     if (nrow(eur_col_dt) == 0) {
