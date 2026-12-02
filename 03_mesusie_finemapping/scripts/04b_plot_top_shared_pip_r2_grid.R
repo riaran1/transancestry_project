@@ -67,7 +67,6 @@ get_r2_to_anchor <- function(harm, pop, sub_dt, anchor_snp, anchor_pos) {
   R_mat <- if (!is.null(ld_list[[pop]])) ld_list[[pop]] else ld_list[["EUR"]]
   if (is.null(R_mat)) return(rep(NA_real_, nrow(sub_dt)))
 
-  # Handle list-of-loci LD structures if present
   if (is.list(R_mat) && !is.matrix(R_mat)) {
     matched_mat <- NULL
     for (m in R_mat) {
@@ -83,7 +82,6 @@ get_r2_to_anchor <- function(harm, pop, sub_dt, anchor_snp, anchor_pos) {
   rn <- rownames(R_mat)
   anchor_idx <- match(anchor_snp, rn)
   if (is.na(anchor_idx)) {
-    # Fallback match by chr:pos prefix if rownames are chr:pos:ref:alt
     pos_pat <- paste0("(^|:|_)", anchor_pos, "(:|_|$)")
     anchor_idx <- grep(pos_pat, rn)[1]
   }
@@ -93,7 +91,6 @@ get_r2_to_anchor <- function(harm, pop, sub_dt, anchor_snp, anchor_pos) {
   names(r_vec) <- rn
 
   out_r2 <- r_vec[sub_dt$SNP]
-  # Fill any unmatched SNPs by position if rownames encode coordinates
   na_i <- which(is.na(out_r2))
   if (length(na_i) > 0) {
     rn_pos <- suppressWarnings(as.integer(sub("^[^:]+:([0-9]+).*", "\\1", rn)))
@@ -106,7 +103,6 @@ get_r2_to_anchor <- function(harm, pop, sub_dt, anchor_snp, anchor_pos) {
   as.numeric(out_r2)
 }
 
-# Load harmonized objects and marginal GWAS across all pairs
 harm_cache    <- list()
 marginal_list <- list()
 eur_list      <- list()
@@ -135,10 +131,6 @@ pair_pips <- merge(
   all.x = TRUE
 )
 
-joint_name <- grep("joint|5anc|all", unique(master_pips$analysis), value = TRUE, ignore.case = TRUE)[1]
-joint_pips <- if (!is.na(joint_name)) master_pips[analysis == joint_name] else master_pips[0]
-if (nrow(joint_pips) > 0) joint_pips[, `:=`(CHR = as.integer(CHR), POS = as.integer(POS))]
-
 out_grid_dir <- file.path(work_dir, "locuszoom_top_shared_pip_r2_grids")
 dir.create(out_grid_dir, showWarnings = FALSE, recursive = TRUE)
 
@@ -164,103 +156,27 @@ for (loc_id in unique(pair_pips$locus_id)) {
 
   loc_kessler  <- kessler_dt[CHR_clean == chr_num & FINAL_POS >= start_bp & FINAL_POS <= end_bp]
   target_genes <- unique(na.omit(loc_kessler$nearestGene))
+  lead_mb      <- unique(loc_kessler$FINAL_POS / 1e6)
 
-  row1_plots <- list()
-  row2_plots <- list()
-  row3_plots <- list()
+  eur_window_dt <- copy(eur_marginal_dt[CHR == chr_num & POS >= start_bp & POS <= end_bp])
+  eur_window_dt[, POS_Mb := POS / 1e6]
 
-  # --- COLUMN 1: EUR ---
-  sub_eur <- copy(joint_pips[locus_id == loc_id])
-  if (nrow(sub_eur) == 0) {
-    first_an <- pair_pips[locus_id == loc_id, analysis][1]
-    sub_eur  <- copy(pair_pips[locus_id == loc_id & analysis == first_an])
-  }
+  row1_plots <- list() # Row 1: EUR marginal GWAS (-log10 P) colored by EUR r^2 to top shared EUR_POP SNP
+  row2_plots <- list() # Row 2: Partner marginal GWAS (-log10 P) colored by partner r^2 to top shared EUR_POP SNP
+  row3_plots <- list() # Row 3: Pairwise MESuSiE PIPs + top-right sum box
+  row4_plots <- list() # Row 4: GRCh38 Gene track
 
-  if (nrow(sub_eur) == 0) {
-    row1_plots[[1]] <- ggplot() + theme_void() + ggtitle("EUR")
-    row2_plots[[1]] <- ggplot() + theme_void()
-  } else {
-    # Identify top shared (or top overall) PIP SNP in joint analysis
-    shared_cols_eur <- grep("^EUR_|_EUR$", names(sub_eur), value = TRUE)
-    if (length(shared_cols_eur) > 0) {
-      sub_eur[, shared_score := do.call(pmax, c(.SD, na.rm = TRUE)), .SDcols = shared_cols_eur]
-    } else {
-      sub_eur[, shared_score := PIP]
-    }
-    setorder(sub_eur, -shared_score, -PIP)
-    top_eur_snp <- sub_eur$SNP[1]
-    top_eur_pos <- sub_eur$POS[1]
-
-    # Compute EUR r^2 with top_eur_snp using the first available harmonized LD matrix
-    first_an_eur <- intersect(pair_labels, unique(pair_pips[locus_id == loc_id, analysis]))[1]
-    sub_eur[, r2_top := get_r2_to_anchor(harm_cache[[first_an_eur]], "EUR", sub_eur, top_eur_snp, top_eur_pos)]
-    sub_eur[, `:=`(
-      POS_Mb = POS / 1e6,
-      r2_bin = factor(assign_r2_bin(r2_top), levels = bin_levels),
-      is_top = (SNP == top_eur_snp & POS == top_eur_pos)
-    )]
-
-    # Sum of PIPs in r^2 >= r2_sum_thresh with top SNP
-    in_ld_eur   <- sub_eur[!is.na(r2_top) & r2_top >= r2_sum_thresh]
-    pip_sum_eur <- sum(in_ld_eur$PIP, na.rm = TRUE)
-    n_ld_eur    <- nrow(in_ld_eur)
-    sum_lbl_eur <- sprintf("Sum PIP (r\u00b2 \u2265 %.1f): %.3f\n(n = %d SNPs)", r2_sum_thresh, pip_sum_eur, n_ld_eur)
-
-    # Row 1: EUR marginal GWAS -log10(P), all circles colored identically to Row 2
-    eur_gwas_loc <- copy(eur_marginal_dt[CHR == chr_num & POS >= start_bp & POS <= end_bp])
-    eur_gwas_loc <- merge(eur_gwas_loc, unique(sub_eur[, .(POS, r2_bin)], by = "POS"), by = "POS", all.x = TRUE)
-    eur_gwas_loc[is.na(r2_bin), r2_bin := factor("No LD", levels = bin_levels)]
-    eur_gwas_loc[, POS_Mb := POS / 1e6]
-
-    row1_plots[[1]] <- ggplot(eur_gwas_loc, aes(x = POS_Mb, y = neg_log10P)) +
-      geom_hline(yintercept = -log10(5e-8), linetype = "dashed", color = "grey40", linewidth = 0.4) +
-      geom_point(aes(color = r2_bin), shape = 16, size = 1.7, alpha = 0.85) +
-      scale_color_manual(values = lz_palette, drop = FALSE, name = expression(r^2)) +
-      scale_x_continuous(limits = c(x_min, x_max), expand = c(0.01, 0.01)) +
-      labs(title = "EUR", x = NULL, y = expression(-log[10](italic(P)))) +
-      theme_bw(base_size = 10) +
-      theme(
-        plot.title = element_text(face = "bold", hjust = 0.5),
-        axis.text.x = element_blank(),
-        axis.ticks.x = element_blank(),
-        panel.grid.minor = element_blank()
-      )
-
-    # Row 2: MESuSiE PIPs anchored to top shared SNP + top-right sum box
-    row2_plots[[1]] <- ggplot(sub_eur, aes(x = POS_Mb, y = PIP)) +
-      geom_hline(yintercept = 0.5, linetype = "dashed", color = "grey40", linewidth = 0.4) +
-      geom_point(data = sub_eur[is_top == FALSE], aes(color = r2_bin), shape = 16, size = 1.7, alpha = 0.85) +
-      geom_point(data = sub_eur[is_top == TRUE], aes(fill = r2_bin), shape = 23, size = 3.4, color = "black", stroke = 0.7) +
-      geom_text(data = sub_eur[is_top == TRUE], aes(label = SNP), vjust = -0.8, size = 2.6, fontface = "bold") +
-      annotate(
-        "label", x = Inf, y = Inf, label = sum_lbl_eur,
-        hjust = 1.04, vjust = 1.12, size = 2.5, fill = "white", alpha = 0.88, label.size = 0.3
-      ) +
-      scale_color_manual(values = lz_palette, drop = FALSE, guide = "none") +
-      scale_fill_manual(values = lz_palette, drop = FALSE, guide = "none") +
-      scale_x_continuous(limits = c(x_min, x_max), expand = c(0.01, 0.01)) +
-      scale_y_continuous(limits = c(0, 1.15), breaks = c(0, 0.25, 0.5, 0.75, 1.0)) +
-      labs(x = NULL, y = "MESuSiE PIP") +
-      theme_bw(base_size = 10) +
-      theme(
-        axis.text.x = element_blank(),
-        axis.ticks.x = element_blank(),
-        panel.grid.minor = element_blank()
-      )
-  }
-  row3_plots[[1]] <- build_gene_track(genes_dt, chr_num, x_min, x_max, highlight_genes = target_genes)
-
-  # --- COLUMNS 2-5: AFR, EAS, SAS, AMR ---
   for (idx in seq_along(partner_pops)) {
-    col_i <- idx + 1
-    pop   <- partner_pops[idx]
-    an    <- pair_labels[idx]
-    sub   <- copy(pair_pips[locus_id == loc_id & analysis == an])
+    pop <- partner_pops[idx]
+    an  <- pair_labels[idx]
+    sub <- copy(pair_pips[locus_id == loc_id & analysis == an])
 
     if (nrow(sub) == 0) {
-      row1_plots[[col_i]] <- ggplot() + theme_void() + ggtitle(sprintf("%s (EUR + %s)", pop, pop))
-      row2_plots[[col_i]] <- ggplot() + theme_void()
-      row3_plots[[col_i]] <- build_gene_track(genes_dt, chr_num, x_min, x_max, target_genes) + labs(y = NULL)
+      row1_plots[[idx]] <- ggplot() + theme_void() + ggtitle(sprintf("%s (EUR + %s)", pop, pop))
+      row2_plots[[idx]] <- ggplot() + theme_void()
+      row3_plots[[idx]] <- ggplot() + theme_void()
+      row4_plots[[idx]] <- build_gene_track(genes_dt, chr_num, x_min, x_max, target_genes) +
+        (if (idx > 1) labs(y = NULL) else NULL)
       next
     }
 
@@ -275,7 +191,7 @@ for (loc_id in unique(pair_pips$locus_id)) {
     top_snp <- sub$SNP[1]
     top_pos <- sub$POS[1]
 
-    # Compute partner-ancestry r^2 with top shared EUR_POP SNP
+    # Compute partner-ancestry r^2 with top shared EUR_POP SNP (for Rows 2 & 3)
     sub[, r2_top := get_r2_to_anchor(harm_cache[[an]], pop, sub, top_snp, top_pos)]
     sub[, `:=`(
       POS_Mb = POS / 1e6,
@@ -283,31 +199,74 @@ for (loc_id in unique(pair_pips$locus_id)) {
       is_top = (SNP == top_snp & POS == top_pos)
     )]
 
+    # Compute EUR r^2 with top shared EUR_POP SNP across all EUR SNPs in the locus window (for Row 1)
+    eur_col_dt <- copy(eur_window_dt)
+    if (nrow(eur_col_dt) > 0) {
+      eur_col_dt[, r2_eur_top := get_r2_to_anchor(harm_cache[[an]], "EUR", eur_col_dt, top_snp, top_pos)]
+      eur_col_dt[, `:=`(
+        r2_bin = factor(assign_r2_bin(r2_eur_top), levels = bin_levels),
+        is_top = (SNP == top_snp | POS == top_pos)
+      )]
+    }
+
     # Sum of PIPs in r^2 >= r2_sum_thresh with Top PIP_shared SNP
     in_ld   <- sub[!is.na(r2_top) & r2_top >= r2_sum_thresh]
     pip_sum <- sum(in_ld$PIP, na.rm = TRUE)
     n_ld    <- nrow(in_ld)
     sum_lbl <- sprintf("Sum PIP (r\u00b2 \u2265 %.1f): %.3f\n(n = %d SNPs)", r2_sum_thresh, pip_sum, n_ld)
 
-    # Row 1: Partner marginal GWAS -log10(P), nominal P < 0.05 dashed line, all circles colored identically to Row 2
-    p_gwas <- ggplot(sub, aes(x = POS_Mb, y = neg_log10P)) +
+    # --- ROW 1: EUR marginal GWAS (-log10 P) with all EUR SNPs ---
+    if (nrow(eur_col_dt) == 0) {
+      p_eur_gwas <- ggplot() + theme_void() + ggtitle(sprintf("%s (EUR + %s)", pop, pop))
+    } else {
+      p_eur_gwas <- ggplot(eur_col_dt, aes(x = POS_Mb, y = neg_log10P)) +
+        geom_hline(yintercept = -log10(5e-8), linetype = "dashed", color = "grey40", linewidth = 0.4) +
+        geom_vline(xintercept = lead_mb, linetype = "dotted", color = "#B2182B", linewidth = 0.45) +
+        geom_point(data = eur_col_dt[is_top == FALSE], aes(color = r2_bin), shape = 16, size = 1.7, alpha = 0.85) +
+        geom_point(data = eur_col_dt[is_top == TRUE], aes(fill = r2_bin), shape = 23, size = 3.2, color = "black", stroke = 0.6) +
+        scale_color_manual(
+          values = lz_palette, drop = FALSE, name = expression(r^2),
+          guide = if (idx == 1) "legend" else "none"
+        ) +
+        scale_fill_manual(values = lz_palette, drop = FALSE, guide = "none") +
+        scale_x_continuous(limits = c(x_min, x_max), expand = c(0.01, 0.01)) +
+        labs(
+          title = sprintf("%s (EUR + %s)", pop, pop),
+          x = NULL,
+          y = if (idx == 1) expression("EUR " -log[10](italic(P))) else NULL
+        ) +
+        theme_bw(base_size = 10) +
+        theme(
+          plot.title = element_text(face = "bold", hjust = 0.5),
+          axis.text.x = element_blank(),
+          axis.ticks.x = element_blank(),
+          panel.grid.minor = element_blank()
+        )
+    }
+
+    # --- ROW 2: Partner marginal GWAS (-log10 P) with nominal P < 0.05 line ---
+    p_partner_gwas <- ggplot(sub, aes(x = POS_Mb, y = neg_log10P)) +
       geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "#B2182B", linewidth = 0.45) +
       geom_hline(yintercept = -log10(5e-8), linetype = "dotted", color = "grey45", linewidth = 0.35) +
+      geom_vline(xintercept = lead_mb, linetype = "dotted", color = "#B2182B", linewidth = 0.45) +
       geom_point(aes(color = r2_bin), shape = 16, size = 1.7, alpha = 0.85) +
       scale_color_manual(values = lz_palette, drop = FALSE, guide = "none") +
       scale_x_continuous(limits = c(x_min, x_max), expand = c(0.01, 0.01)) +
-      labs(title = sprintf("%s (EUR + %s)", pop, pop), x = NULL, y = NULL) +
+      labs(
+        x = NULL,
+        y = if (idx == 1) expression("Partner " -log[10](italic(P))) else NULL
+      ) +
       theme_bw(base_size = 10) +
       theme(
-        plot.title = element_text(face = "bold", hjust = 0.5),
         axis.text.x = element_blank(),
         axis.ticks.x = element_blank(),
         panel.grid.minor = element_blank()
       )
 
-    # Row 2: MESuSiE PIPs anchored to Top shared EUR_POP SNP + PIP >= 0.5 line + top-right sum box
+    # --- ROW 3: MESuSiE PIPs anchored to Top shared EUR_POP SNP + PIP >= 0.5 line + sum box ---
     p_pip <- ggplot(sub, aes(x = POS_Mb, y = PIP)) +
       geom_hline(yintercept = 0.5, linetype = "dashed", color = "grey40", linewidth = 0.4) +
+      geom_vline(xintercept = lead_mb, linetype = "dotted", color = "#B2182B", linewidth = 0.45) +
       geom_point(data = sub[is_top == FALSE], aes(color = r2_bin), shape = 16, size = 1.7, alpha = 0.85) +
       geom_point(data = sub[is_top == TRUE], aes(fill = r2_bin), shape = 23, size = 3.4, color = "black", stroke = 0.7) +
       geom_text(data = sub[is_top == TRUE], aes(label = SNP), vjust = -0.8, size = 2.6, fontface = "bold") +
@@ -319,7 +278,10 @@ for (loc_id in unique(pair_pips$locus_id)) {
       scale_fill_manual(values = lz_palette, drop = FALSE, guide = "none") +
       scale_x_continuous(limits = c(x_min, x_max), expand = c(0.01, 0.01)) +
       scale_y_continuous(limits = c(0, 1.15), breaks = c(0, 0.25, 0.5, 0.75, 1.0)) +
-      labs(x = NULL, y = NULL) +
+      labs(
+        x = NULL,
+        y = if (idx == 1) "MESuSiE PIP" else NULL
+      ) +
       theme_bw(base_size = 10) +
       theme(
         axis.text.x = element_blank(),
@@ -327,28 +289,32 @@ for (loc_id in unique(pair_pips$locus_id)) {
         panel.grid.minor = element_blank()
       )
 
-    p_gene <- build_gene_track(genes_dt, chr_num, x_min, x_max, highlight_genes = target_genes) + labs(y = NULL)
+    # --- ROW 4: GRCh38 Gene Track ---
+    p_gene <- build_gene_track(genes_dt, chr_num, x_min, x_max, highlight_genes = target_genes)
+    if (idx > 1) p_gene <- p_gene + labs(y = NULL)
 
-    row1_plots[[col_i]] <- p_gwas
-    row2_plots[[col_i]] <- p_pip
-    row3_plots[[col_i]] <- p_gene
+    row1_plots[[idx]] <- p_eur_gwas
+    row2_plots[[idx]] <- p_partner_gwas
+    row3_plots[[idx]] <- p_pip
+    row4_plots[[idx]] <- p_gene
   }
 
   full_grid <- (wrap_plots(row1_plots, nrow = 1) /
                 wrap_plots(row2_plots, nrow = 1) /
-                wrap_plots(row3_plots, nrow = 1)) +
-    plot_layout(heights = c(1.1, 1.1, 0.95), guides = "collect") +
+                wrap_plots(row3_plots, nrow = 1) /
+                wrap_plots(row4_plots, nrow = 1)) +
+    plot_layout(heights = c(1.0, 1.0, 1.0, 0.95), guides = "collect") +
     plot_annotation(
       title = paste0("Multi-Ancestry Fine-Mapping (Anchored to Top Shared EUR_POP PIP): ", loc_id),
       subtitle = sprintf(
-        "Dashed lines: non-EUR P < 0.05 (Row 1), PIP >= 0.5 (Row 2) | Candidate gene(s) in orange: %s",
+        "Vertical red dotted lines: Kessler lead SNP(s) | Horizontal dashed: EUR 5e-8 (Row 1), Partner P < 0.05 (Row 2), PIP >= 0.5 (Row 3) | Target gene(s) in orange: %s",
         paste(target_genes, collapse = ", ")
       )
     ) &
     theme(legend.position = "bottom", legend.box = "horizontal")
 
   png(file.path(out_grid_dir, sprintf("%s_top_shared_pip_r2_grid.png", loc_id)),
-      width = 19, height = 9.5, units = "in", res = 300, type = "cairo")
+      width = 16.5, height = 11.5, units = "in", res = 300, type = "cairo")
   print(full_grid)
   dev.off()
 }
