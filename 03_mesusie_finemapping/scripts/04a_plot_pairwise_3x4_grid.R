@@ -109,8 +109,8 @@ for (loc_id in unique(pair_pips$locus_id)) {
   }
   if (nrow(loc_info) > 0) {
     chr_num <- as.integer(loc_info$CHR[1])
-    start_bp <- start_bp
-    end_bp   <- end_bp
+    start_bp <- loc_info$START[1]
+    end_bp   <- loc_info$END[1]
   } else {
     chr_num  <- as.integer(loc_snps$CHR[1])
     start_bp <- min(loc_snps$POS, na.rm = TRUE)
