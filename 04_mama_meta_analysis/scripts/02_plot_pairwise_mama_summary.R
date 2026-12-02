@@ -11,6 +11,13 @@ out_dir  <- file.path(work_dir, "summary_plots", "pairwise_mama_plots")
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
 partner_pops <- c("AFR", "EAS", "SAS", "AMR")
+k_snp_col <- names(kessler_dt)[grep("^(snp|rsid|variant_id|variant|markername|id)$", names(kessler_dt), ignore.case = TRUE)][1]
+if (is.na(k_snp_col)) {
+  kessler_dt[, Kessler_SNP := sprintf("chr%d:%d", CHR_clean, FINAL_POS)]
+} else {
+  kessler_dt[, Kessler_SNP := as.character(get(k_snp_col))]
+}
+
 pop_colors   <- c("AFR" = "#E41A1C", "EAS" = "#377EB8", "SAS" = "#4DAF4A", "AMR" = "#984EA3")
 
 # Load pre-MAMA partner summary stats at Kessler lead positions & genome-wide quantiles
@@ -25,7 +32,7 @@ for (pop in partner_pops) {
 
   # Match to Kessler lead positions
   k_sub <- merge(
-    kessler_dt[, .(CHR = CHR_clean, POS = FINAL_POS, nearestGene, Kessler_SNP = SNP)],
+    kessler_dt[, .(CHR = CHR_clean, POS = FINAL_POS, nearestGene, Kessler_SNP)],
     dt,
     by = c("CHR", "POS"),
     all.x = FALSE
@@ -140,7 +147,7 @@ for (pop in partner_pops) {
 
   # Match Kessler lead SNPs in MAMA output
   k_post <- merge(
-    kessler_dt[, .(CHR = CHR_clean, BP = FINAL_POS, nearestGene, Kessler_SNP = SNP)],
+    kessler_dt[, .(CHR = CHR_clean, BP = FINAL_POS, nearestGene, Kessler_SNP)],
     res[, .(CHR, BP, MAMA_SNP = SNP, MAMA_FREQ = FREQ, MAMA_BETA = BETA, MAMA_SE = SE, MAMA_Z = Z, MAMA_P = P_num, N_EFF, N_ORIG)],
     by = c("CHR", "BP"),
     all.x = FALSE
