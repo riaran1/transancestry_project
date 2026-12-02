@@ -4,6 +4,7 @@ source("03_mesusie_finemapping/R/utils_plot.R")
 library(data.table)
 library(ggplot2)
 library(patchwork)
+library(snpStats)
 
 # Threshold defining "in r^2 with Top PIP_shared SNP" for the top-right PIP sum box
 r2_sum_thresh <- 0.2
@@ -60,50 +61,67 @@ extract_gwas_dt <- function(df) {
   dt[, .(CHR, POS, SNP, neg_log10P)]
 }
 
-# Helper: extract r^2 vector against anchor_snp from harmonized_data.rds LD matrix
-get_r2_to_anchor <- function(harm, pop, sub_dt, anchor_snp, anchor_pos) {
-  ld_list <- harm$ld_matrices
-  if (is.null(ld_list)) ld_list <- harm$ld
-  R_mat <- if (!is.null(ld_list[[pop]])) ld_list[[pop]] else ld_list[["EUR"]]
-  if (is.null(R_mat)) return(rep(NA_real_, nrow(sub_dt)))
-
-  if (is.list(R_mat) && !is.matrix(R_mat)) {
-    matched_mat <- NULL
-    for (m in R_mat) {
-      if (!is.null(rownames(m)) && anchor_snp %in% rownames(m)) {
-        matched_mat <- m
-        break
-      }
-    }
-    R_mat <- matched_mat
+# Cache PLINK reference panels (1000G.<POP>.GRCh38.used) per analysis + ancestry
+plink_cache <- list()
+get_plink_obj <- function(an, pop) {
+  key <- paste0(an, "::", pop)
+  if (!is.null(plink_cache[[key]])) return(plink_cache[[key]])
+  prefix <- file.path(work_dir, an, sprintf("1000G.%s.GRCh38.used", pop))
+  if (!file.exists(paste0(prefix, ".bed"))) {
+    warning("Missing PLINK bed file: ", prefix, ".bed")
+    return(NULL)
   }
-  if (is.null(R_mat) || is.null(rownames(R_mat))) return(rep(NA_real_, nrow(sub_dt)))
-
-  rn <- rownames(R_mat)
-  anchor_idx <- match(anchor_snp, rn)
-  if (is.na(anchor_idx)) {
-    pos_pat <- paste0("(^|:|_)", anchor_pos, "(:|_|$)")
-    anchor_idx <- grep(pos_pat, rn)[1]
-  }
-  if (is.na(anchor_idx)) return(rep(NA_real_, nrow(sub_dt)))
-
-  r_vec <- as.numeric(R_mat[, anchor_idx])^2
-  names(r_vec) <- rn
-
-  out_r2 <- r_vec[sub_dt$SNP]
-  na_i <- which(is.na(out_r2))
-  if (length(na_i) > 0) {
-    rn_pos <- suppressWarnings(as.integer(sub("^[^:]+:([0-9]+).*", "\\1", rn)))
-    if (any(!is.na(rn_pos))) {
-      pos_map <- tapply(r_vec[!is.na(rn_pos)], rn_pos[!is.na(rn_pos)], max, na.rm = TRUE)
-      out_r2[na_i] <- pos_map[as.character(sub_dt$POS[na_i])]
-    }
-  }
-  out_r2[sub_dt$SNP == anchor_snp | sub_dt$POS == anchor_pos] <- 1.0
-  as.numeric(out_r2)
+  pl <- read.plink(
+    bed = paste0(prefix, ".bed"),
+    bim = paste0(prefix, ".bim"),
+    fam = paste0(prefix, ".fam")
+  )
+  bim_dt <- as.data.table(pl$map)
+  setnames(bim_dt, c("CHR", "SNP", "cM", "POS", "A1", "A2"))
+  bim_dt[, `:=`(
+    CHR = as.integer(gsub("^chr", "", as.character(CHR), ignore.case = TRUE)),
+    POS = as.integer(POS),
+    idx = .I
+  )]
+  res <- list(genotypes = pl$genotypes, bim = bim_dt)
+  plink_cache[[key]] <<- res
+  res
 }
 
-harm_cache    <- list()
+# Compute exact r^2 between all target variants in window and anchor_snp / anchor_pos
+compute_plink_r2 <- function(an, pop, chr_num, start_bp, end_bp, target_dt, anchor_snp, anchor_pos) {
+  pl <- get_plink_obj(an, pop)
+  if (is.null(pl)) return(rep(NA_real_, nrow(target_dt)))
+
+  win_bim <- pl$bim[CHR == chr_num & POS >= start_bp & POS <= end_bp]
+  if (nrow(win_bim) == 0) return(rep(NA_real_, nrow(target_dt)))
+
+  anc_row <- win_bim[SNP == anchor_snp]
+  if (nrow(anc_row) == 0) anc_row <- win_bim[POS == anchor_pos]
+  if (nrow(anc_row) == 0) return(rep(NA_real_, nrow(target_dt)))
+  anc_bim_idx <- anc_row$idx[1]
+
+  geno_win <- as(pl$genotypes[, win_bim$idx, drop = FALSE], "numeric")
+  geno_anc <- as.numeric(as(pl$genotypes[, anc_bim_idx, drop = FALSE], "numeric"))
+
+  r_vals <- suppressWarnings(as.numeric(cor(geno_win, geno_anc, use = "pairwise.complete.obs"))^2)
+  win_bim[, r2 := r_vals]
+  win_bim[idx == anc_bim_idx, r2 := 1.0]
+
+  # Map back to target_dt by SNP ID first, then by POS fallback
+  snp_map <- setNames(win_bim$r2, win_bim$SNP)
+  out_r2  <- as.numeric(snp_map[target_dt$SNP])
+
+  na_i <- which(is.na(out_r2))
+  if (length(na_i) > 0) {
+    pos_map <- win_bim[!is.na(r2), .(r2 = max(r2)), by = POS]
+    pos_vec <- setNames(pos_map$r2, as.character(pos_map$POS))
+    out_r2[na_i] <- as.numeric(pos_vec[as.character(target_dt$POS[na_i])])
+  }
+  out_r2[target_dt$SNP == anchor_snp | target_dt$POS == anchor_pos] <- 1.0
+  out_r2
+}
+
 marginal_list <- list()
 eur_list      <- list()
 
@@ -111,7 +129,6 @@ for (i in seq_along(partner_pops)) {
   pop <- partner_pops[i]
   an  <- pair_labels[i]
   harm <- readRDS(file.path(work_dir, an, "harmonized_data.rds"))
-  harm_cache[[an]] <- harm
 
   eur_list[[an]] <- extract_gwas_dt(harm$gwas_used[["EUR"]])
 
@@ -192,7 +209,7 @@ for (loc_id in unique(pair_pips$locus_id)) {
     top_pos <- sub$POS[1]
 
     # Compute partner-ancestry r^2 with top shared EUR_POP SNP (for Rows 2 & 3)
-    sub[, r2_top := get_r2_to_anchor(harm_cache[[an]], pop, sub, top_snp, top_pos)]
+    sub[, r2_top := compute_plink_r2(an, pop, chr_num, start_bp, end_bp, sub, top_snp, top_pos)]
     sub[, `:=`(
       POS_Mb = POS / 1e6,
       r2_bin = factor(assign_r2_bin(r2_top), levels = bin_levels),
@@ -202,7 +219,7 @@ for (loc_id in unique(pair_pips$locus_id)) {
     # Compute EUR r^2 with top shared EUR_POP SNP across all EUR SNPs in the locus window (for Row 1)
     eur_col_dt <- copy(eur_window_dt)
     if (nrow(eur_col_dt) > 0) {
-      eur_col_dt[, r2_eur_top := get_r2_to_anchor(harm_cache[[an]], "EUR", eur_col_dt, top_snp, top_pos)]
+      eur_col_dt[, r2_eur_top := compute_plink_r2(an, "EUR", chr_num, start_bp, end_bp, eur_col_dt, top_snp, top_pos)]
       eur_col_dt[, `:=`(
         r2_bin = factor(assign_r2_bin(r2_eur_top), levels = bin_levels),
         is_top = (SNP == top_snp | POS == top_pos)
