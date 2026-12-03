@@ -1,18 +1,16 @@
-.Rhistory
-.RData
+*.log
 *.out
 *.err
-*.log
+*.tsv
+*.tsv.gz
+*.parquet
 *.rds
-*.bed
-*.bim
-*.fam
 *.png
 *.pdf
-
-# Slurm logs and temporary outputs
+*.res
+*.cf
 logs/
-*.out
-*.err
+tmp/
+__pycache__/
 .Rhistory
 .RData
