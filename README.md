@@ -1,3 +1,6 @@
+# transancestry_project
+
+```text
 transancestry_project/
 ├── config/
 │   └── config.R                                    # Shared paths, N_eff definitions, & merged +/- 500 kb Kessler windows
