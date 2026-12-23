@@ -32,7 +32,7 @@ long_attr[is.na(SNP_Count), SNP_Count := 0]
 cat_labels <- c(
   "Clean_SNPs_Retained"     = "Retained Clean Biallelic SNPs",
   "Removed_Indel_Palin_Dup" = "Removed: Indel / Palindromic / Dup",
-  "Removed_MAF_lt_0.001"    = "Removed: MAF < 0.001",
+  "Removed_MAF_lt_0.001"    = "Removed: MAF < 0.001 (or missing EAF)",
   "Removed_INFO_lt_0.3"     = "Removed: INFO < 0.3",
   "Removed_Basic_Validity"  = "Removed: Basic Validity"
 )
@@ -41,7 +41,7 @@ long_attr[, Category := factor(cat_labels[as.character(Category)], levels = rev(
 cat_colors <- c(
   "Retained Clean Biallelic SNPs"      = "#2166AC",
   "Removed: Indel / Palindromic / Dup" = "#F4A582",
-  "Removed: MAF < 0.001"               = "#D6604D",
+  "Removed: MAF < 0.001 (or missing EAF)" = "#D6604D",
   "Removed: INFO < 0.3"                = "#B2182B",
   "Removed: Basic Validity"            = "#67001F"
 )
@@ -148,8 +148,20 @@ p_lambda <- ggplot(qc_metrics_dt, aes(x = Population, y = Lambda_GC, fill = Popu
 p_maf <- ggplot(dist_dt, aes(x = Population, y = MAF, fill = Population)) +
   geom_violin(trim = TRUE, alpha = 0.8, show.legend = FALSE) +
   geom_boxplot(width = 0.14, outlier.shape = NA, fill = "white", alpha = 0.85) +
+  geom_hline(yintercept = 0.001, linetype = "dashed", color = "#B2182B", linewidth = 0.7) +
+  annotate(
+    "text",
+    x = 0.55, y = 0.001,
+    label = "QC filter: MAF >= 0.001",
+    color = "#B2182B", hjust = 0, vjust = 1.4,
+    size = 3.0, fontface = "bold"
+  ) +
   scale_fill_brewer(palette = "Set2") +
-  scale_y_log10(labels = c("0.001", "0.01", "0.05", "0.2", "0.5"), breaks = c(0.001, 0.01, 0.05, 0.2, 0.5)) +
+  scale_y_log10(
+    limits = c(0.0005, 0.55),
+    labels = c("0.001", "0.01", "0.05", "0.2", "0.5"),
+    breaks = c(0.001, 0.01, 0.05, 0.2, 0.5)
+  ) +
   labs(
     title = "D. Post-QC Minor Allele Frequency (MAF)",
     x = NULL,
