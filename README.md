@@ -1,14 +1,3 @@
-# Multi-Ancestry Fine-Mapping, Transferability, and Meta-Analysis of Clonal Hematopoiesis (CHIP)
-
-Modular, unified multi-ancestry genetics pipeline built on GRCh38 summary statistics from **Kessler et al. (*Nature*, 2022)** across five continental populations (`EUR`, `AFR`, `EAS`, `SAS`, `AMR`).
-
-All downstream analytical modules—cross-ancestry transferability & Power-Adjusted Transferability (PAT), functional annotation (Ensembl VEP), pairwise multi-ancestry fine-mapping (`MESuSiE`), and multi-ancestry meta-analysis (`MAMA`)—consume a **single canonical quality-controlled dataset** generated in Stage 1.
-
----
-
-## Repository Architecture
-
-```text
 transancestry_project/
 ├── config/
 │   └── config.R                                    # Shared paths, N_eff definitions, & merged +/- 500 kb Kessler windows
@@ -16,7 +5,7 @@ transancestry_project/
 │   ├── R/utils_unified_qc.R                        # Unified single-ancestry GWAS & 1000G .bim QC functions
 │   ├── scripts/
 │   │   ├── 01_run_canonical_qc.R                   # Generates genome-wide canonical TSVs + +/- 500 kb RDS caches
-│   │   └── 02_plot_canonical_qc_summary.R          # Stage 1 QC attrition, N_eff, lambda_GC, & MAF dashboard
+│   │   └── 02_plot_canonical_qc_summary.R          # Stage 1 QC attrition, N_eff, lambda_GC, & MAF dashboard (with MAF >= 0.001 line)
 │   └── slurm/run_01_qc.sh                          # Slurm submission script (64 GB RAM, icelake)
 ├── 02_transferability_and_pat/
 │   ├── scripts/
@@ -27,7 +16,7 @@ transancestry_project/
 │   └── slurm/run_02_transferability.sh             # Slurm submission script (kessler_env)
 ├── 03_mesusie_finemapping/
 │   ├── R/
-│   │   ├── utils_qc.R                              # Pairwise allele harmonization & 1000G panel alignment
+│   │   ├── utils_qc.R                              # Legacy pairwise allele harmonization & 1000G panel alignment (unused)
 │   │   ├── utils_ld.R                              # PLINK2 in-sample LD extraction & Kriging diagnostics
 │   │   └── utils_plot.R                            # Multi-panel LocusZoom & GRCh38 gene track plotting utilities
 │   ├── scripts/
@@ -37,9 +26,13 @@ transancestry_project/
 │   │   ├── 04a_plot_pairwise_3x4_grid.R            # 3x4 pairwise LocusZoom + PIP comparison grids
 │   │   ├── 04b_plot_eaf_summary.R                  # EUR-anchored allele harmonization audit & EAF heatmap
 │   │   ├── 04b_plot_top_shared_pip_r2_grid.R       # 4x4 grids anchored to top shared EUR_POP PIP SNP (1000G PLINK r^2)
-│   │   └── 04c_plot_epas1_chr2_grid.R              # Standalone 4x4 multi-ancestry grid template for EPAS1 (chr2)
+│   │   ├── 04c_plot_epas1_chr2_grid.R              # Standalone 4x4 multi-ancestry grid template for EPAS1 (chr2)
+│   │   ├── 05_build_mesusie_paper_regions.R        # Builds 94 merged 5-ancestry regions (EUR P <= 5e-8, non-EUR P <= 5e-6, no MHC)
+│   │   ├── 06_run_5way_joint_kessler_and_paper.R   # 5-way joint MESuSiE (Kessler +/- 500 kb & 94 merged paper regions)
+│   │   └── 07_plot_5way_mesusie_filtered.R         # Tier-filtered MESuSiE_Plot() runner (Tier 1/2 plotted, Tier 3 logged/skipped)
 │   └── slurm/
 │       ├── run_03_mesusie.sh                       # Slurm submission script for pairwise MESuSiE
+│       ├── run_03_mesusie_5way_joint.sh            # Slurm submission script for 5-way joint MESuSiE (64 GB RAM, 6h)
 │       └── run_plots.sh                            # Slurm submission script for MESuSiE plotting suite
 ├── 04_mama_meta_analysis/
 │   ├── scripts/
