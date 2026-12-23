@@ -1,0 +1,195 @@
+================================================================================
+TRANSANCESTRY PROJECT — SCRIPT INPUTS, OUTPUTS & TABLE COLUMNS
+================================================================================
+
+Root work_dir (from config/config.R):
+  /rds/user/rr759/hpc-work/kessler_data/mesusie_github_workflow_500kb/
+Cache dir:   <work_dir>/cache/   (referenced as cache_dir in R scripts)
+Canonical QC: <work_dir>/canonical_qc/
+
+================================================================================
+STAGE 1: 01_qc_and_harmonization/
+================================================================================
+
+1. scripts/01_run_canonical_qc.R
+   Inputs:
+     - config/config.R
+     - 01_qc_and_harmonization/R/utils_unified_qc.R
+     - Raw per-ancestry GWAS summary statistics (EUR, AFR, EAS, SAS, AMR)
+     - 1000G GRCh38 .bim files (1000G.<POP>.GRCh38.bim)
+   Outputs:
+     - <work_dir>/canonical_qc/<POP>.canonical_qc.tsv.gz
+         Columns: CHR, POS, SNP, REF, ALT, BETA, SE, Z, P, EAF, INFO (and MAF/CHR_POS derived as needed)
+     - <cache_dir>/kessler_dt.rds
+     - <cache_dir>/loci_dt.rds
+     - <cache_dir>/gwas_qc_list.rds   (named list of +/-500 kb sliced GWAS tables by pop)
+     - <cache_dir>/bim_qc_list.rds    (named list of +/-500 kb sliced 1000G .bim tables by pop)
+
+2. scripts/02_plot_canonical_qc_summary.R
+   Inputs:
+     - config/config.R
+     - QC summary stats / canonical_qc/*.canonical_qc.tsv.gz
+   Outputs:
+     - Stage 1 QC summary dashboard PNGs (attrition, N_eff, lambda_GC, MAF violin/boxplot with MAF >= 0.001 line)
+
+================================================================================
+STAGE 2: 02_transferability_and_pat/
+================================================================================
+
+1. scripts/01_credible_sets_and_concordance.py
+   Inputs:
+     - scripts/config.py
+     - Canonical QC summary statistics & 1000G LD panels
+   Outputs:
+     - EUR credible sets (r^2 >= 0.8, 50 kb) & Tier A/B concordance tables
+
+2. scripts/02_transferability_and_pat.py
+   Inputs:
+     - Credible sets & concordance outputs from 01_credible_sets_and_concordance.py
+   Outputs:
+     - Binary-trait power, PAT (bootstrap CIs), & locus classification tables
+
+3. scripts/03_vep_enrichment.py
+   Inputs:
+     - Locus classification outputs from 02_transferability_and_pat.py
+     - Ensembl VEP annotations
+   Outputs:
+     - Functional enrichment summary tables (transferable vs. non-transferable)
+
+================================================================================
+STAGE 3: 03_mesusie_finemapping/
+================================================================================
+
+1. scripts/01_prepare_and_qc.R
+   Inputs:
+     - Delegates directly to 01_qc_and_harmonization/scripts/01_run_canonical_qc.R
+   Outputs:
+     - Same as 01_run_canonical_qc.R
+
+2. scripts/02_run_mesusie.R   (Pairwise EUR + X)
+   Inputs:
+     - config/config.R
+     - 03_mesusie_finemapping/R/utils_ld.R
+     - <cache_dir>/kessler_dt.rds
+     - <cache_dir>/loci_dt.rds
+     - <cache_dir>/gwas_qc_list.rds
+     - <cache_dir>/bim_qc_list.rds
+     - 1000G GRCh38 PLINK panels (1000G.<POP>.GRCh38.{bed,bim,fam})
+   Outputs (per run_label subfolder in <work_dir>):
+     - harmonized_data.rds   (list: gwas_used, bim_final)
+     - locus_results/<locus_id>_mesusie_fit.rds
+     - kriging_plots/
+
+3. scripts/03_concordance_summary.R
+   Inputs:
+     - <cache_dir>/kessler_dt.rds
+     - <cache_dir>/loci_dt.rds
+     - Pairwise locus_results/*_mesusie_fit.rds
+   Outputs:
+     - Sentinel lead SNP vs. top PIP concordance summary table
+
+4. scripts/04a_plot_pairwise_3x4_grid.R
+   Inputs:
+     - <cache_dir>/kessler_dt.rds
+     - <cache_dir>/loci_dt.rds
+     - <work_dir>/<analysis>/harmonized_data.rds
+     - Pairwise locus_results/*_mesusie_fit.rds
+   Outputs:
+     - 3x4 pairwise LocusZoom + PIP comparison grid PNGs
+
+5. scripts/04b_plot_eaf_summary.R
+   Inputs:
+     - <work_dir>/canonical_qc/<POP>.canonical_qc.tsv.gz
+   Outputs:
+     - EUR-anchored allele harmonization audit & EAF heatmap PNGs
+
+6. scripts/04b_plot_top_shared_pip_r2_grid.R
+   Inputs:
+     - <cache_dir>/kessler_dt.rds
+     - <cache_dir>/loci_dt.rds
+     - <work_dir>/<analysis>/harmonized_data.rds
+   Outputs:
+     - 4x4 grids anchored to top shared EUR_POP PIP SNP (1000G PLINK r^2)
+
+7. scripts/05_build_mesusie_paper_regions.R
+   Inputs:
+     - config/config.R
+     - <work_dir>/canonical_qc/<POP>.canonical_qc.tsv.gz (reads columns: CHR, POS, SNP, P)
+     - Thresholds: EUR P <= 5e-8 | non-EUR (AFR, AMR, EAS, SAS) P <= 5e-6 | +/- 500 kb merged | MHC (chr6: 25-34 Mb) excluded
+   Outputs:
+     - <cache_dir>/loci_dt_mesusie_paper.rds
+     - <work_dir>/joint_5way_mesusie_paper/mesusie_paper_regions_summary.tsv
+         Columns:
+           locus_id         (character, e.g. chr1_123456_1123456)
+           CHR              (integer)
+           w_start          (integer, bp start of merged window)
+           w_end            (integer, bp end of merged window)
+           length_kb        (numeric)
+           length_mb        (numeric)
+           lead_snp         (character, lowest-P SNP inside merged region)
+           min_P            (numeric, minimum P-value inside merged region)
+           n_sig_snps       (integer, count of threshold-passing SNPs merged)
+           triggering_pops  (character, comma-separated ancestries that crossed threshold)
+     - <work_dir>/joint_5way_mesusie_paper/mesusie_paper_region_lengths_hist.png
+
+8. scripts/06_run_5way_joint_kessler_and_paper.R
+   Inputs:
+     - config/config.R
+     - 03_mesusie_finemapping/R/utils_ld.R
+     - 01_qc_and_harmonization/R/utils_unified_qc.R
+     - Run A (Kessler +/-500 kb): <cache_dir>/loci_dt.rds, gwas_qc_list.rds, bim_qc_list.rds
+     - Run B (Paper 94 regions): <cache_dir>/loci_dt_mesusie_paper.rds, <work_dir>/canonical_qc/<POP>.canonical_qc.tsv.gz, 1000G.<POP>.GRCh38.bim
+     - Both runs: 1000G.<POP>.GRCh38.{bed,bim,fam} for EUR, AFR, EAS, SAS, AMR
+   Outputs:
+     - <work_dir>/joint_5way_kessler_500kb/
+         - harmonized_data.rds   (list: gwas_used, bim_final)
+         - locus_results/<locus_id>_mesusie_fit.rds
+         - joint_5way_locus_summary.tsv
+     - <work_dir>/joint_5way_mesusie_paper/
+         - harmonized_data.rds   (list: gwas_used, bim_final)
+         - locus_results/<locus_id>_mesusie_fit.rds
+         - joint_5way_locus_summary.tsv
+         Columns for joint_5way_locus_summary.tsv:
+           locus_id  (character)
+           CHR       (integer)
+           w_start   (integer)
+           w_end     (integer)
+           n_snps    (integer, valid common SNPs with non-zero variance across all 5 LD matrices)
+           n_cs      (integer, number of credible sets returned by meSuSie_core)
+           min_cs_n  (integer, size of smallest credible set; NA if n_cs == 0)
+           max_pip   (numeric, rounded to 4 decimals)
+
+9. scripts/07_plot_5way_mesusie_filtered.R
+   Inputs:
+     - config/config.R
+     - <work_dir>/joint_5way_kessler_500kb/locus_results/*_mesusie_fit.rds
+     - <work_dir>/joint_5way_mesusie_paper/locus_results/*_mesusie_fit.rds
+   Outputs (inside each run's mesusie_plots/ directory):
+     - tier1_high_conf/<locus_id>_mesusie_plot.png   (n_cs >= 1, min_cs_n <= 50, max_pip >= 0.50)
+     - tier2_suggestive/<locus_id>_mesusie_plot.png  (n_cs >= 1, min_cs_n <= 50, 0.20 <= max_pip < 0.50, multi-ancestry signal)
+     - mesusie_plot_filter_log.tsv
+         Columns:
+           locus_id   (character)
+           tier       (character: Tier1_HighConf | Tier2_Suggestive | Tier3_Skip)
+           n_cs       (integer)
+           min_cs_n   (integer; NA if n_cs == 0)
+           max_pip    (numeric, rounded to 4 decimals)
+           n_anc_sig  (integer, active ancestries/shared configs with PIP >= 0.05)
+           plotted    (logical: TRUE/FALSE)
+           reason     (character, exact inclusion or skip reason)
+
+================================================================================
+STAGE 4: 04_mama_meta_analysis/
+================================================================================
+
+1. scripts/01_prepare_mama_inputs.py
+   Inputs:
+     - <work_dir>/canonical_qc/<POP>.canonical_qc.tsv.gz
+   Outputs:
+     - MAMA-formatted summary statistic files (with rsID and exact total N)
+
+2. scripts/02_plot_pairwise_mama_summary.R
+   Inputs:
+     - Pairwise EUR + X MAMA meta-analysis outputs
+   Outputs:
+     - Manhattan/QQ calibration plots & Kessler loci boost plots
