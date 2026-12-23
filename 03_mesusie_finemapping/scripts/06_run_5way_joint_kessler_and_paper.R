@@ -74,7 +74,7 @@ run_5way_joint <- function(run_label, loci_df, gwas_list, bim_list) {
   summary_rows <- list()
   for (i in seq_len(nrow(loci_df))) {
     loc <- loci_df[i, ]
-    idx <- which(bim_final$CHR == loc$CHR & bim_final$POS >= loc$w_start & bim_final$POS <= loc$w_end)
+    w_s <- if (!is.null(loc$w_start)) loc$w_start else loc$START; w_e <- if (!is.null(loc$w_end)) loc$w_end else loc$END; idx <- which(bim_final$CHR == loc$CHR & bim_final$POS >= w_s & bim_final$POS <= w_e)
     if (length(idx) < 10L) {
       message(sprintf("  [%d/%d] Skipping %s (only %d common SNPs)", i, nrow(loci_df), loc$locus_id, length(idx)))
       next
