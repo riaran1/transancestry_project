@@ -88,7 +88,7 @@ run_5way_joint <- function(run_label, loci_df, gwas_list, bim_list) {
     for (pop in target_pops) {
       geno_prefix <- file.path(panel_dir, sprintf("1000G.%s.GRCh38", pop))
       R_mat <- tryCatch(
-        create_correlation_matrix(geno_prefix, snps_in_reg),
+        create_correlation_matrix(geno_prefix, snps_in_reg, bim_final$CHR_POS[idx], plink2_bin = plink2),
         error = function(e) NULL
       )
       if (is.null(R_mat) || nrow(R_mat) < 5L) { ok <- FALSE; break }
