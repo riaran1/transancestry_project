@@ -78,8 +78,7 @@ run_5way_joint <- function(run_label, loci_df, gwas_list, bim_list) {
       R_list[[pop]] <- R_mat
 
       z_vec <- gwas_used[[pop]]$Z[idx]
-      names(z_vec) <- snps_in_reg
-      z_list[[pop]] <- z_vec
+      z_list[[pop]] <- data.frame(SNP = snps_in_reg, Z = as.numeric(z_vec), row.names = snps_in_reg, stringsAsFactors = FALSE)
     }
     if (!ok) {
       message(sprintf("  [%d/%d] Skipping %s (LD matrix error)", i, nrow(loci_df), loc$locus_id))
@@ -90,11 +89,11 @@ run_5way_joint <- function(run_label, loci_df, gwas_list, bim_list) {
     valid_snps <- Reduce(intersect, lapply(R_list, rownames))
     if (length(valid_snps) < 10L) next
     R_list <- lapply(R_list, function(m) m[valid_snps, valid_snps, drop = FALSE])
-    z_list <- lapply(z_list, function(z) z[valid_snps])
+    z_list <- lapply(z_list, function(df) df[valid_snps, , drop = FALSE])
 
     N_vec <- sapply(target_pops, function(p) gwas_meta[[p]]$N_eff)
     fit <- tryCatch(
-      meSuSie_core(R_list, z_list, L = 10, N = N_vec),
+      meSuSie_core(R_list, z_list, L = 10),
       error = function(e) {
         message(sprintf("  [%d/%d] Error in %s: %s", i, nrow(loci_df), loc$locus_id, e$message))
         NULL
