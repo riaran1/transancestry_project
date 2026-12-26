@@ -22,9 +22,17 @@ for (pop in target_pops) {
   if (is.null(R_mat) || nrow(R_mat) < 5L) stop(sprintf("LD matrix failed for %s", pop))
   R_list[[pop]] <- R_mat
 
-  df_sub <- as.data.frame(hd$gwas_used[[pop]][idx, , drop = FALSE])
-  rownames(df_sub) <- snps_in_reg
-  z_list[[pop]] <- df_sub
+  df_sub <- hd$gwas_used[[pop]][idx, , drop = FALSE]
+  z_list[[pop]] <- data.frame(
+    SNP  = snps_in_reg,
+    Beta = df_sub$BETA,
+    Se   = df_sub$SE,
+    Z    = df_sub$Z,
+    N    = df_sub$N,
+    POS  = df_sub$POS,
+    row.names = snps_in_reg,
+    stringsAsFactors = FALSE
+  )
 }
 
 valid_snps <- Reduce(intersect, lapply(R_list, rownames))

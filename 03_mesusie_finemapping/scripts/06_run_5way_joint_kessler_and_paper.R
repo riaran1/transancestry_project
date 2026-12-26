@@ -77,9 +77,17 @@ run_5way_joint <- function(run_label, loci_df, gwas_list, bim_list) {
       if (is.null(R_mat) || nrow(R_mat) < 5L) { ok <- FALSE; break }
       R_list[[pop]] <- R_mat
 
-      df_sub <- as.data.frame(gwas_used[[pop]][idx, , drop = FALSE])
-      rownames(df_sub) <- snps_in_reg
-      z_list[[pop]] <- df_sub
+      df_sub <- gwas_used[[pop]][idx, , drop = FALSE]
+      z_list[[pop]] <- data.frame(
+        SNP  = snps_in_reg,
+        Beta = df_sub$BETA,
+        Se   = df_sub$SE,
+        Z    = df_sub$Z,
+        N    = df_sub$N,
+        POS  = df_sub$POS,
+        row.names = snps_in_reg,
+        stringsAsFactors = FALSE
+      )
     }
     if (!ok) {
       message(sprintf("  [%d/%d] Skipping %s (LD matrix error)", i, nrow(loci_df), loc$locus_id))
