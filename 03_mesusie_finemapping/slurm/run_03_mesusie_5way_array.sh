@@ -2,7 +2,7 @@
 #SBATCH --job-name=mesusie_5way_arr
 #SBATCH --output=logs/mesusie_5way_%A_%a.out
 #SBATCH --error=logs/mesusie_5way_%A_%a.err
-#SBATCH --array=1-118%20
+#SBATCH --array=1-24%20
 #SBATCH --time=03:00:00
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
